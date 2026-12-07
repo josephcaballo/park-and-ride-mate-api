@@ -14,9 +14,12 @@ function sydneyDate(now = Date.now()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(now);
 }
 
-// True once the day has ended in Sydney, when its readings are complete.
+// A day just ended may be reported in part by a slow service, so it is taken as finished only this long after it ends.
+const SETTLE_MS = 2 * 3_600_000;
+
+// True once the day has ended in Sydney, and the service has had time to report all of it.
 function isFinishedDay(date: string, now = Date.now()): boolean {
-  return date < sydneyDate(now); // both are YYYY-MM-DD, so this orders them by date
+  return date < sydneyDate(now - SETTLE_MS); // both are YYYY-MM-DD, so this orders them by date
 }
 
 // True for a real calendar date (YYYY-MM-DD) from MAX_HISTORY_DAYS ago up to tomorrow (UTC), which covers Sydney being ahead of UTC.

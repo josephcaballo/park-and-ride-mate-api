@@ -26,7 +26,7 @@ curl https://park-and-ride-mate-api.caballo-josepheu.workers.dev/v1/carpark/full
 
 ### `GET /v1/carpark/history`
 
-Occupancy history for one facility on one day. A day that has ended in Sydney (its date is before today's date in Sydney) is complete and never changes, so it is cached for 24 hours; today, and tomorrow (which Sydney can reach before UTC does), are cached for 600 seconds.
+Occupancy history for one facility on one day. A day that has ended in Sydney (its date is before today's date in Sydney, and at least 2 hours have passed since midnight, in case the service reports it in part) is complete and never changes, so it is cached for 24 hours; today, and tomorrow (which Sydney can reach before UTC does), are cached for 600 seconds.
 
 | Param       | Format       | Notes                                                                 |
 | ----------- | ------------ | --------------------------------------------------------------------- |

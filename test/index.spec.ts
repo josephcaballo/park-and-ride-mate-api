@@ -137,6 +137,19 @@ describe("how long history is kept", () => {
 		expect(await maxAge("2026-12-07")).toBe("public, max-age=600");
 	});
 
+	it("waits 2 hours after a day ends, in case the service reports it in part", async () => {
+		// 00:30 on 7 December in Sydney (UTC+11) is 13:30 UTC on the 6th: the 6th ended half an hour ago.
+		vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-06T13:30:00Z") });
+		mockUpstream();
+		// Car parks of their own (488, 489): the other tests have cached the days of 486.
+		const day = (facility: number) => `/v1/carpark/history?facility=${facility}&eventdate=2026-12-06`;
+		expect((await call(day(488))).headers.get("Cache-Control")).toBe("public, max-age=600");
+
+		// At 02:00 it has settled.
+		vi.setSystemTime(new Date("2026-12-06T15:00:00Z"));
+		expect((await call(day(489))).headers.get("Cache-Control")).toBe("public, max-age=86400");
+	});
+
 	it("serves a finished day from cache without asking TfNSW again", async () => {
 		vi.useFakeTimers({ toFake: ["Date"], now: new Date(NOW) });
 		// A car park of its own: the other tests have cached the days of 486.
