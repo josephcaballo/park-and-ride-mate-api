@@ -89,17 +89,84 @@ describe("history date range", () => {
 });
 
 describe("history", () => {
-	it("forwards only facility and eventdate, and caches for 600s", async () => {
+	it("forwards only facility and eventdate", async () => {
 		const upstream = mockUpstream("[]");
 		const response = await call(`/v1/carpark/history?facility=486&eventdate=${daysAgo(1)}&junk=1`);
 
 		expect(response.status).toBe(200);
-		expect(response.headers.get("Cache-Control")).toBe("public, max-age=600");
 		const [url] = upstream.mock.calls[0] as [URL];
 		expect(url.pathname).toBe("/v1/carpark/history");
 		expect(url.searchParams.get("facility")).toBe("486");
 		expect(url.searchParams.get("eventdate")).toBe(daysAgo(1));
 		expect(url.searchParams.has("junk")).toBe(false);
+	});
+});
+
+describe("how long history is kept", () => {
+	// 14:00 on Monday 7 December 2026 in Sydney (UTC+11), which is 03:00 UTC.
+	const NOW = "2026-12-07T03:00:00Z";
+	const history = (date: string) => `/v1/carpark/history?facility=486&eventdate=${date}`;
+	const maxAge = async (date: string) => (await call(history(date))).headers.get("Cache-Control");
+
+	afterEach(() => vi.useRealTimers());
+
+	it("keeps a day that has ended in Sydney for a day", async () => {
+		vi.useFakeTimers({ toFake: ["Date"], now: new Date(NOW) });
+		mockUpstream();
+		expect(await maxAge("2026-12-06")).toBe("public, max-age=86400");
+		expect(await maxAge("2026-11-30")).toBe("public, max-age=86400");
+	});
+
+	it("keeps today, which is still going on, for 10 minutes", async () => {
+		vi.useFakeTimers({ toFake: ["Date"], now: new Date(NOW) });
+		mockUpstream();
+		expect(await maxAge("2026-12-07")).toBe("public, max-age=600");
+	});
+
+	it("keeps tomorrow, which Sydney can reach before UTC does, for 10 minutes", async () => {
+		vi.useFakeTimers({ toFake: ["Date"], now: new Date(NOW) });
+		mockUpstream();
+		expect(await maxAge("2026-12-08")).toBe("public, max-age=600");
+	});
+
+	it("decides by the date in Sydney, not in UTC", async () => {
+		// 23:30 UTC on 6 December is 10:30 on 7 December in Sydney, so the 6th has ended.
+		vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-06T23:30:00Z") });
+		mockUpstream();
+		expect(await maxAge("2026-12-06")).toBe("public, max-age=86400");
+		expect(await maxAge("2026-12-07")).toBe("public, max-age=600");
+	});
+
+	it("serves a finished day from cache without asking TfNSW again", async () => {
+		vi.useFakeTimers({ toFake: ["Date"], now: new Date(NOW) });
+		// A car park of its own: the other tests have cached the days of 486.
+		const path = "/v1/carpark/history?facility=999&eventdate=2026-12-06";
+		const upstream = mockUpstream('[{"MessageDate":"2026-12-06T08:00:00"}]');
+		await call(path);
+		upstream.mockClear();
+		const again = await call(path);
+		expect(await again.text()).toBe('[{"MessageDate":"2026-12-06T08:00:00"}]');
+		expect(upstream).not.toHaveBeenCalled();
+	});
+
+	it("does not pass TfNSW's cookies on, or keep them for the next user", async () => {
+		vi.useFakeTimers({ toFake: ["Date"], now: new Date(NOW) });
+		vi.spyOn(globalThis, "fetch").mockImplementation(
+			async () =>
+				new Response("[]", {
+					headers: [
+						["Content-Type", "application/json"],
+						["Set-Cookie", "AWSALB=abc; Path=/"],
+						["Set-Cookie", "AWSALBCORS=abc; Path=/; SameSite=None; Secure"],
+					],
+				}),
+		);
+		const first = await call(history("2026-12-06"));
+		expect(first.headers.get("Set-Cookie")).toBeNull();
+		const second = await call(history("2026-12-06")); // from the cache
+		expect(second.headers.get("Set-Cookie")).toBeNull();
+		const list = await call("/v1/carpark/full-list");
+		expect(list.headers.get("Set-Cookie")).toBeNull();
 	});
 });
 
